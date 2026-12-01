@@ -1354,7 +1354,7 @@ function printPermintaan(no){
     const ket = [r.spesifikasi, r.keterangan].filter(x=>x && String(x).trim()).join(" — ");
     return `<tr><td class="c">${i+1}</td><td>${E(r.namaBarang)}</td><td class="c">${baik?"":E(r.qty)}</td><td class="c">${baik?"":E(r.satuan)}</td><td>${E(ket)}</td></tr>`;
   }).join("");
-  for(let i=items.length;i<24;i++) rows += '<tr class="blank"><td></td><td></td><td></td><td></td><td></td></tr>';
+  for(let i=items.length;i<5;i++) rows += '<tr class="blank"><td></td><td></td><td></td><td></td><td></td></tr>';
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Form Permintaan Barang ${E(no)}</title><style>
     @page{size:215mm 330mm;margin:0}   /* margin 0 = header/footer bawaan browser (judul & alamat file) tidak tercetak */
     body{font-family:"Times New Roman",Times,serif;font-size:12pt;color:#000;margin:0;padding:0 18mm}
