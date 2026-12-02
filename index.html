@@ -2344,12 +2344,12 @@ function renderOpname(){
       <td>${fmtBulan(o.bulan)}</td><td>${escapeHtml(o.namaBarang)}</td><td>${escapeHtml(o.satuan)}</td>
       <td>${fmtNum(o.stokAwal)}</td><td>${fmtNum(o.barangMasuk)}</td><td>${fmtNum(o.hasilSO)}</td>
       <td>${soPakai(o) < 0 ? `<span class="rm-badge terlambat">${fmtNum(soPakai(o))} · cek</span>` : `<b>${fmtNum(soPakai(o))}</b>`}</td>
-      <td>${escapeHtml(o.alasanNotBalance||"")}${o.alasanNotBalance ? "" : ( ((Number(o.stokAwal)||0) + (Number(o.barangMasuk)||0) - (Number(o.hasilSO)||0)) === keluarBulan(o.divisi, o.namaBarang, o.bulan) ? ' <span class="rm-badge aman" title="Sisa Item (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">OK</span>' : ' <span class="rm-badge terlambat" title="Sisa Item (Awal + Masuk − Hasil SO) tidak sama dengan Pengeluaran dan belum ada alasan">NOT BALANCE</span>')}</td>
+      <td>${escapeHtml(o.alasanNotBalance||"")}${o.alasanNotBalance ? "" : ( ((Number(o.stokAwal)||0) + (Number(o.barangMasuk)||0) - (Number(o.hasilSO)||0)) === keluarBulan(o.divisi, o.namaBarang, o.bulan) ? ' <span class="rm-badge aman" title="Pemakaian (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">OK</span>' : ' <span class="rm-badge terlambat" title="Pemakaian (Awal + Masuk − Hasil SO) tidak sama dengan Pengeluaran dan belum ada alasan">NOT BALANCE</span>')}</td>
       <td><button class="so-del" data-so-hist="${escapeHtml(o.id)}" title="Riwayat perubahan">🕘 ${o.history.length}</button>
           <button class="so-del" data-so-del="${escapeHtml(o.id)}" title="Hapus">🗑</button></td></tr>`;
   riwCfg.soHist = {
     rows: histSorted, text: o=> o.namaBarang, ph: "Cari nama item...",
-    head: '<tr><th>Bulan</th><th>Barang</th><th>Satuan</th><th>Stok Awal</th><th>Barang Masuk</th><th>Hasil SO (Fisik)</th><th>Sisa Item</th><th>Alasan / Balance</th><th></th></tr>',
+    head: '<tr><th>Bulan</th><th>Barang</th><th>Satuan</th><th>Stok Awal</th><th>Barang Masuk</th><th>Hasil SO (Fisik)</th><th>Pemakaian</th><th>Alasan / Balance</th><th></th></tr>',
     row: histRow,
     empty: `<div class="empty-state">Belum ada data Stock Opname untuk ${escapeHtml(soDivisi)}.</div>`,
     after: root=>{
