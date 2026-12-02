@@ -609,7 +609,9 @@ async function loadRecordsOnline(silent=false){
     const abaikanChanged = await syncAbaikan();
     records = Array.isArray(data.records) ? data.records.map(normRecord) : [];
     if(Array.isArray(data.so)) soRows = data.so.map(normSo);
-    const changed = abaikanChanged || before !== JSON.stringify(records) + JSON.stringify(soRows);
+    const outBefore = JSON.stringify(outRows);
+    await syncKeluar(data.keluar);            // Pengeluaran harian ikut tersinkron antar perangkat
+    const changed = abaikanChanged || outBefore !== JSON.stringify(outRows) || before !== JSON.stringify(records) + JSON.stringify(soRows);
     showSyncStatus("✓ Tersinkron • " + new Date().toLocaleTimeString("id-ID"));
     // Jangan render ulang kalau data tidak berubah (sinkron otomatis) atau user sedang mengisi form.
     if(view !== "form" && view !== "terima" && view !== "opname"){ if(changed || !silent || !document.getElementById("mainContent").children.length) render(); }
@@ -1765,6 +1767,46 @@ function loadOut(){
     namaBarang:String(o.namaBarang||""), satuan:o.satuan||"", qty:Number(o.qty)||0, keterangan:o.keterangan||""
   })); }catch(e){ outRows = []; }
 }
+// ---------- Sinkron Pengeluaran harian antar perangkat (tab KELUAR di Spreadsheet) ----------
+const OUT_PEND_KEY = "pengadaan_keluar_pending_v1";   // id pengeluaran yang belum terkirim ke server
+const OUT_MIG_KEY  = "pengadaan_keluar_migrated_v1";  // data lama di browser ini sudah diunggah sekali
+let pendingOut = 0;
+const normOutRow = o=>({ id:String(o.id||idFor()), tanggal:String(o.tanggal||"").slice(0,10), divisi:"GA",
+  namaBarang:String(o.namaBarang||""), satuan:o.satuan||"", qty:Number(o.qty)||0, keterangan:o.keterangan||"" });
+const getPend = ()=>{ try{ return new Set(JSON.parse(localStorage.getItem(OUT_PEND_KEY) || "[]")); }catch(e){ return new Set(); } };
+const putPend = st=>{ try{ localStorage.setItem(OUT_PEND_KEY, JSON.stringify([...st])); }catch(e){} };
+async function keluarPush(o){
+  const st = getPend(); st.add(o.id); putPend(st);
+  if(!onlineMode()) return;
+  pendingOut++;
+  try{ await apiRequest({action:"saveKeluar", record:o}); const s2 = getPend(); s2.delete(o.id); putPend(s2); }
+  catch(e){ console.warn("Pengeluaran belum terkirim ke server (akan dicoba lagi saat sinkron):", e.message); }
+  finally{ pendingOut--; }
+}
+async function keluarRemove(id){
+  const st = getPend(); st.delete(id); putPend(st);
+  if(!onlineMode()) return;
+  pendingOut++;
+  try{ await apiRequest({action:"deleteKeluar", id}); }
+  catch(e){ alert("Pengeluaran terhapus di perangkat ini tetapi gagal dihapus di server: " + e.message + "\nHapus lagi setelah koneksi pulih."); }
+  finally{ pendingOut--; }
+}
+// Server jadi acuan. Data lokal yang belum terkirim (atau data lama di browser ini, sekali saja) diunggah dulu.
+async function syncKeluar(list){
+  if(!Array.isArray(list) || pendingOut > 0) return;
+  const server = list.map(normOutRow), ids = new Set(server.map(o=>o.id));
+  const pend = getPend();
+  let migrated = "1"; try{ migrated = localStorage.getItem(OUT_MIG_KEY); }catch(e){}
+  if(!migrated){ outRows.forEach(o=>{ if(!ids.has(o.id)) pend.add(o.id); }); try{ localStorage.setItem(OUT_MIG_KEY, "1"); }catch(e){} }
+  for(const o of outRows.filter(x=> pend.has(x.id) && !ids.has(x.id))){
+    try{ await apiRequest({action:"saveKeluar", record:o}); pend.delete(o.id); }catch(e){ /* tetap simpan lokal, dicoba lagi nanti */ }
+    server.push(o); ids.add(o.id);
+  }
+  const onServer = new Set(list.map(l=>String(l.id)));
+  [...pend].forEach(id=>{ if(onServer.has(id)) pend.delete(id); });
+  putPend(pend);
+  outRows = server; persistOut();
+}
 // Total pengeluaran 1 item pada 1 bulan (YYYY-MM); nama dibandingkan tanpa peduli besar-kecil huruf
 function keluarBulanDari(divisi, nama, dariBulan){
   // total pengeluaran tercatat dari bulan SO terakhir sampai sekarang
@@ -2344,12 +2386,12 @@ function renderOpname(){
       <td>${fmtBulan(o.bulan)}</td><td>${escapeHtml(o.namaBarang)}</td><td>${escapeHtml(o.satuan)}</td>
       <td>${fmtNum(o.stokAwal)}</td><td>${fmtNum(o.barangMasuk)}</td><td>${fmtNum(o.hasilSO)}</td>
       <td>${soPakai(o) < 0 ? `<span class="rm-badge terlambat">${fmtNum(soPakai(o))} · cek</span>` : `<b>${fmtNum(soPakai(o))}</b>`}</td>
-      <td>${escapeHtml(o.alasanNotBalance||"")}${o.alasanNotBalance ? "" : ( ((Number(o.stokAwal)||0) + (Number(o.barangMasuk)||0) - (Number(o.hasilSO)||0)) === keluarBulan(o.divisi, o.namaBarang, o.bulan) ? ' <span class="rm-badge aman" title="Pemakaian (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">OK</span>' : ' <span class="rm-badge terlambat" title="Pemakaian (Awal + Masuk − Hasil SO) tidak sama dengan Pengeluaran dan belum ada alasan">NOT BALANCE</span>')}</td>
+      <td>${escapeHtml(o.alasanNotBalance||"")}${o.alasanNotBalance ? "" : ( ((Number(o.stokAwal)||0) + (Number(o.barangMasuk)||0) - (Number(o.hasilSO)||0)) === keluarBulan(o.divisi, o.namaBarang, o.bulan) ? ' <span class="rm-badge aman" title="Sisa Item (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">OK</span>' : ' <span class="rm-badge terlambat" title="Sisa Item (Awal + Masuk − Hasil SO) tidak sama dengan Pengeluaran dan belum ada alasan">NOT BALANCE</span>')}</td>
       <td><button class="so-del" data-so-hist="${escapeHtml(o.id)}" title="Riwayat perubahan">🕘 ${o.history.length}</button>
           <button class="so-del" data-so-del="${escapeHtml(o.id)}" title="Hapus">🗑</button></td></tr>`;
   riwCfg.soHist = {
     rows: histSorted, text: o=> o.namaBarang, ph: "Cari nama item...",
-    head: '<tr><th>Bulan</th><th>Barang</th><th>Satuan</th><th>Stok Awal</th><th>Barang Masuk</th><th>Hasil SO (Fisik)</th><th>Pemakaian</th><th>Alasan / Balance</th><th></th></tr>',
+    head: '<tr><th>Bulan</th><th>Barang</th><th>Satuan</th><th>Stok Awal</th><th>Barang Masuk</th><th>Hasil SO (Fisik)</th><th>Sisa Item</th><th>Alasan / Balance</th><th></th></tr>',
     row: histRow,
     empty: `<div class="empty-state">Belum ada data Stock Opname untuk ${escapeHtml(soDivisi)}.</div>`,
     after: root=>{
@@ -2456,7 +2498,7 @@ async function gantiSatuanItem(it, baru){
     const h = (o.history||[]).concat([{w:nowIso, a:o.stokAwal, m:o.barangMasuk, h:o.hasilSO, k:"Satuan diganti: "+it.satuan+" → "+baru, n:o.alasanNotBalance||""}]).slice(-20);
     soRows[i] = normSo({...o, satuan:baru, history:h}); list.push({kind:"so", obj:soRows[i]});
   }});
-  outRows.forEach(o=>{ if(outIds.has(o.id)) o.satuan = baru; });
+  outRows.forEach(o=>{ if(outIds.has(o.id)){ o.satuan = baru; list.push({kind:"out", obj:o}); } });
   persistOut();
   if(view !== "form") render();
   saveStart(false);
@@ -2469,12 +2511,14 @@ async function gantiSatuanItem(it, baru){
       const x = list[next++];
       try{
         if(x.kind === "rec") await apiRequest({action:"save", record:x.obj});
+        else if(x.kind === "out") await apiRequest({action:"saveKeluar", record:x.obj});
         else await apiRequest({action:"saveSO", record:{...x.obj, history: JSON.stringify(x.obj.history)}});
       }catch(e){ failed.push({x, e}); }
     }
   };
   try{ await Promise.all([worker(), worker(), worker()]); }
   finally{ pendingWrites--; }
+  for(let i = failed.length - 1; i >= 0; i--) if(failed[i].x.kind === "out") failed.splice(i, 1);   // pengeluaran: akan dicoba lagi saat sinkron
   if(failed.length){
     failed.forEach(({x})=>{                      // kembalikan hanya yang gagal agar tetap sama dengan server
       if(x.kind === "rec"){ const i = records.findIndex(r=>r.id===x.obj.id); if(i>=0) records[i] = beforeRec.get(x.obj.id); }
@@ -2736,7 +2780,7 @@ function bindRiw(){
 function bindOutDel(root){
   (root || document).querySelectorAll("[data-out-del]").forEach(b=> b.onclick = ()=>{
     const i = outRows.findIndex(o=>o.id === b.dataset.outDel);
-    if(i >= 0){ outRows.splice(i,1); persistOut(); render(); }
+    if(i >= 0){ const delId = outRows[i].id; outRows.splice(i,1); persistOut(); keluarRemove(delId); render(); }
   });
 }
 
@@ -2916,10 +2960,12 @@ function bindPengeluaran(){
         divisi = m ? (m.divisi || "") : "";
       }
     }catch(err){ divisi = ""; }
-    outRows.push({id:idFor(), tanggal: el("kTanggal").value || todayISO(), divisi: divisi,
+    const newOut = {id:idFor(), tanggal: el("kTanggal").value || todayISO(), divisi: divisi,
                   namaBarang: nama, satuan: el("kSatuan").value, qty: Math.max(0, Number(qty)||0),
-                  keterangan: el("kKet").value.trim()});
+                  keterangan: el("kKet").value.trim()};
+    outRows.push(newOut);
     persistOut();
+    keluarPush(newOut);
     keluarForm = { tanggal: todayISO(), nama: "", satuan: "Pcs", qty: "", ket: "" };
     keluarDivisiNama = "";
     saveStart(false); saveDone("TERSIMPAN");
