@@ -2311,8 +2311,8 @@ function soBalance(e, divisi, nama, bulan){
 function soBalanceText(b, k, alasan){
   if(!b) return '<span class="muted-dash">–</span>';
   return b.ok
-    ? '<span class="rm-badge aman" title="Sisa Item (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">BALANCE / OK / MANTAP</span>'
-    : `<div><span class="rm-badge terlambat" title="Sisa Item (${fmtNum(b.sisa)}) ≠ Pengeluaran (${fmtNum(b.keluar)})">STOK NOT BALANCE</span></div>
+    ? '<span class="rm-badge aman" title="Pemakaian (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">OK</span>'
+    : `<div><span class="rm-badge terlambat" title="Pemakaian (${fmtNum(b.sisa)}) ≠ Pengeluaran (${fmtNum(b.keluar)})">STOK NOT BALANCE</span></div>
        <input type="text" class="so-ket" data-so="${escapeHtml(k)}" data-f="alasan" value="${escapeHtml(alasan||"")}" style="margin-top:6px;width:190px;" placeholder="Isi alasan stok not balance...">`;
 }
 function soPakaiText(e){
