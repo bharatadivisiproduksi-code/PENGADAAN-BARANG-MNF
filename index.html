@@ -535,6 +535,7 @@ const STATUS_BELI = ["Pengajuan","Disetujui","Diterima","Selesai","Batal"];
 const STATUS_BAIK = ["Pengajuan","Dikerjakan","Selesai","Batal"];
 const statusListFor = (jenis)=> jenis === "Perbaikan" ? STATUS_BAIK : STATUS_BELI;
 const JENIS_LIST = ["Pembelian","Perbaikan"];
+const KATEGORI_LIST = ["Sekali Pakai","Umum"];   // Umum = barang permanen/tidak habis (mesin dll): tidak masuk hitungan kebutuhan
 const STATUS_COLORS = {
   "Pengajuan":"#7A8699","Disetujui":"#2F6FE4","Diterima":"#E09A1A","Dikerjakan":"#8E5CD9","Selesai":"#1FA36B","Batal":"#D7263D"
 };
@@ -769,6 +770,7 @@ let search = "";
 let filterDivisi = "Semua";
 let filterStatus = "Semua";
 let filterJenis = "Semua";
+let filterKategori = "Semua";
 let filterTerima = "Semua";
 let analysisPeriod = 12;   // bulan yang dihitung; 0 = semua data
 let remindLead = 14;       // ingatkan N hari sebelum perkiraan habis
@@ -865,6 +867,7 @@ function normRecord(r){
 // Jenis permintaan: Pembelian (default, data lama) atau Perbaikan (tanpa qty/penerimaan, tidak masuk analisa stok)
 function applyJenis(o){
   o.jenis = o.jenis === "Perbaikan" ? "Perbaikan" : "Pembelian";
+  o.kategori = (o.jenis === "Pembelian" && o.kategori === "Umum") ? "Umum" : "Sekali Pakai";
   if(o.jenis === "Perbaikan"){
     o.qty = 1; o.satuan = "Unit"; o.qtyDiterima = ""; o.penerimaan = "";
     if(!STATUS_BAIK.includes(o.status)) o.status = o.status === "Disetujui" ? "Dikerjakan" : "Pengajuan";
@@ -910,7 +913,7 @@ function monthIndexFromISO(iso){
 function emptyForm(){
   return {
     id:"", noPengadaan:"", tglPengajuan: todayISO(), divisi:"GA", departemen:"Produksi",
-    jenis:"Pembelian", namaPemohon:"", keperluan:"", namaBarang:"", spesifikasi:"", qty:"", satuan:"Pcs", estimasiHarga:"",
+    jenis:"Pembelian", kategori:"Sekali Pakai", namaPemohon:"", keperluan:"", namaBarang:"", spesifikasi:"", qty:"", satuan:"Pcs", estimasiHarga:"",
     supplier:"", tglPO:"", tglDiterima:"", status:"Pengajuan", keterangan:"", qtyDiterima:""
   };
 }
@@ -987,6 +990,7 @@ function computeFiltered(){
     if(filterDivisi!=="Semua" && r.divisi!==filterDivisi) return false;
     if(filterStatus!=="Semua" && r.status!==filterStatus) return false;
     if(filterJenis!=="Semua" && (r.jenis||"Pembelian")!==filterJenis) return false;
+    if(filterKategori!=="Semua" && (r.kategori||"Sekali Pakai")!==filterKategori) return false;
     if(filterTerima!=="Semua"){
       if(r.status === "Batal" || r.jenis === "Perbaikan") return false;      // pengadaan batal tidak dihitung dalam pengecekan penerimaan
       const k = terimaInfo(r).kind;
@@ -1184,7 +1188,7 @@ function renderListBody(filtered){
             <td class="mono">${escapeHtml(r.noPengadaan)}</td>
             <td>${formatTgl(r.tglPengajuan)}</td>
             <td>${escapeHtml(r.divisi)}</td>
-            <td>${escapeHtml(r.namaBarang)}${isBaik ? '<span class="jenis-chip">🔧 Perbaikan</span>' : ""}${(()=>{const n=records.filter(x=>x.noPengadaan===r.noPengadaan).length;return n>1?`<span class="jenis-chip" style="background:#2E7D6B22;color:#2E7D6B">📦 ${n} item</span>`:"";})()}<div class="sub-text">${escapeHtml(r.departemen)}</div></td>
+            <td>${escapeHtml(r.namaBarang)}${isBaik ? '<span class="jenis-chip">🔧 Perbaikan</span>' : ""}${r.kategori === "Umum" ? '<span class="jenis-chip" style="background:#C77D0A22;color:#C77D0A">🏭 Umum</span>' : ""}${(()=>{const n=records.filter(x=>x.noPengadaan===r.noPengadaan).length;return n>1?`<span class="jenis-chip" style="background:#2E7D6B22;color:#2E7D6B">📦 ${n} item</span>`:"";})()}<div class="sub-text">${escapeHtml(r.departemen)}</div></td>
             <td>${isBaik ? '<span class="muted-dash">–</span>' : r.qty+" "+escapeHtml(r.satuan)}</td>
             <td>${(isBaik || ti.kind==="belum") ? '<span class="muted-dash">–</span>' : (r.qtyDiterima+" "+escapeHtml(r.satuan))}${isBaik ? "" : terimaBadge(r)}</td>
             <td>${formatRupiah(totalPO)}</td>
@@ -1225,6 +1229,7 @@ function renderList(){
       <div class="search-box">🔍 <input id="searchInput" placeholder="Cari barang, no. pengadaan, supplier..." value="${escapeHtml(search)}"></div>
       <select class="filter-select" id="filterDivisi">${optDivisi}</select>
       <select class="filter-select" id="filterJenis" title="Jenis permintaan">${["Semua",...JENIS_LIST].map(s=>`<option ${filterJenis===s?"selected":""}>${s}</option>`).join("")}</select>
+      <select class="filter-select" id="filterKategori" title="Kategori pengadaan">${["Semua",...KATEGORI_LIST].map(s=>`<option ${filterKategori===s?"selected":""}>${s}</option>`).join("")}</select>
       <select class="filter-select" id="filterStatus">${optStatus}</select>
       <select class="filter-select" id="filterTerima" title="Filter penerimaan">${optTerima}</select>
       <select class="filter-select" id="filterBulan">${optBulan}</select>
@@ -1260,6 +1265,7 @@ function renderFormSections(f, totalId, showTerima=true, withExtra=false){
   const deptOpts = DEPT_LIST.map(d=>`<option ${f.departemen===d?"selected":""}>${d}</option>`).join("");
   const satuanOpts = SATUAN_LIST.map(s=>`<option ${f.satuan===s?"selected":""}>${s}</option>`).join("");
   const statusOpts = statusListFor(f.jenis).map(s=>`<option ${f.status===s?"selected":""}>${s}</option>`).join("");
+  const kategoriOpts = KATEGORI_LIST.map(s=>`<option ${(f.kategori||"Sekali Pakai")===s?"selected":""}>${s}</option>`).join("");
   const jenisOpts = JENIS_LIST.map(s=>`<option ${f.jenis===s?"selected":""}>${s}</option>`).join("");
   const LB = (a,b)=>`<span class="only-beli">${a}</span><span class="only-baik">${b}</span>`;
   return `
@@ -1267,6 +1273,7 @@ function renderFormSections(f, totalId, showTerima=true, withExtra=false){
           <h3>Informasi Umum</h3>
           <div class="field-grid">
             <label class="field"><span>Jenis Permintaan</span><select name="jenis" onchange="(function(sel){const st=sel.form.elements.status,L=sel.value==='Perbaikan'?['Pengajuan','Dikerjakan','Selesai','Batal']:['Pengajuan','Disetujui','Diterima','Selesai','Batal'],cur=st.value;st.innerHTML=L.map(x=>'<option>'+x+'</option>').join('');st.value=L.includes(cur)?cur:'Pengajuan';})(this)">${jenisOpts}</select></label>
+            <label class="field only-beli"><span>Kategori Pengadaan</span><select name="kategori">${kategoriOpts}</select><small class="sub-text">Umum = barang permanen/tidak habis (mesin dll), tidak masuk hitungan kebutuhan bulanan.</small></label>
             <label class="field"><span>No. Pengadaan <span class="req">*</span></span><input name="noPengadaan" value="${escapeHtml(f.noPengadaan)}" placeholder="mis. PGD-001" required></label>
             <label class="field"><span>Tanggal Pengajuan <span class="req">*</span></span><input type="date" name="tglPengajuan" value="${f.tglPengajuan}" required></label>
             <label class="field"><span>Divisi Pengadaan <span class="req">*</span></span><select name="divisi">${divisiOpts}</select></label>
@@ -1409,6 +1416,7 @@ function exportToExcel(){
     "Qty PO": Number(r.qty)||0,
     "Satuan": r.satuan,
     "Jenis": r.jenis || "Pembelian",
+    "Kategori": r.kategori || "Sekali Pakai",
     "Qty Diterima": (r.qtyDiterima === "" || r.qtyDiterima == null) ? "" : Number(r.qtyDiterima),
     "Selisih Penerimaan": (r.qtyDiterima === "" || r.qtyDiterima == null) ? "" : (Number(r.qtyDiterima) - (Number(r.qty)||0)),
     "Estimasi Harga Satuan": Number(r.estimasiHarga)||0,
@@ -1521,6 +1529,8 @@ function attachHandlers(){
     if(ft) ft.onchange = (e)=>{ filterTerima = e.target.value; visibleCount = PAGE_SIZE; render(); };
     const fj = document.getElementById("filterJenis");
     if(fj) fj.onchange = (e)=>{ filterJenis = e.target.value; visibleCount = PAGE_SIZE; render(); };
+    const fk = document.getElementById("filterKategori");
+    if(fk) fk.onchange = (e)=>{ filterKategori = e.target.value; visibleCount = PAGE_SIZE; render(); };
     const fs = document.getElementById("filterStatus");
     if(fs) fs.onchange = (e)=>{ filterStatus = e.target.value; visibleCount = PAGE_SIZE; render(); };
     const fb = document.getElementById("filterBulan");
@@ -1773,6 +1783,29 @@ const OUT_MIG_KEY  = "pengadaan_keluar_migrated_v1";  // data lama di browser in
 let pendingOut = 0;
 const normOutRow = o=>({ id:String(o.id||idFor()), tanggal:String(o.tanggal||"").slice(0,10), divisi:"GA",
   namaBarang:String(o.namaBarang||""), satuan:o.satuan||"", qty:Number(o.qty)||0, keterangan:o.keterangan||"" });
+const OUT_SNAP_KEY = "pengadaan_keluar_snap_v1";
+function getSnaps(){ try{ return JSON.parse(localStorage.getItem(OUT_SNAP_KEY) || "[]"); }catch(e){ return []; } }
+function snapKeluar(){                       // simpan salinan pengeluaran saat ini (maks. 8 salinan terakhir)
+  try{
+    if(!outRows.length) return;
+    const cur = JSON.stringify(outRows), snaps = getSnaps();
+    if(snaps.length && JSON.stringify(snaps[0].rows) === cur) return;
+    snaps.unshift({t:new Date().toISOString(), rows:JSON.parse(cur)});
+    localStorage.setItem(OUT_SNAP_KEY, JSON.stringify(snaps.slice(0, 8)));
+  }catch(e){}
+}
+// tambahkan baris yang belum ada (berdasarkan ID); yang sudah ada tidak diubah
+function importKeluar(arr){
+  let n = 0;
+  (Array.isArray(arr) ? arr : []).forEach(x=>{
+    if(!x || typeof x !== "object") return;
+    const r = normOutRow(x);
+    if(!r.namaBarang || !r.tanggal || outRows.some(o=>o.id === r.id)) return;
+    outRows.push(r); keluarPush(r); n++;
+  });
+  if(n) persistOut();
+  return n;
+}
 const getPend = ()=>{ try{ return new Set(JSON.parse(localStorage.getItem(OUT_PEND_KEY) || "[]")); }catch(e){ return new Set(); } };
 const putPend = st=>{ try{ localStorage.setItem(OUT_PEND_KEY, JSON.stringify([...st])); }catch(e){} };
 async function keluarPush(o){
@@ -1798,6 +1831,8 @@ async function syncKeluar(list){
   const pend = getPend();
   let migrated = "1"; try{ migrated = localStorage.getItem(OUT_MIG_KEY); }catch(e){}
   if(!migrated){ outRows.forEach(o=>{ if(!ids.has(o.id)) pend.add(o.id); }); try{ localStorage.setItem(OUT_MIG_KEY, "1"); }catch(e){} }
+  // Pengaman: server kosong tetapi perangkat ini punya data -> anggap server kehilangan data, unggah ulang (jangan dikosongkan)
+  if(!list.length && outRows.length) outRows.forEach(o=> pend.add(o.id));
   for(const o of outRows.filter(x=> pend.has(x.id) && !ids.has(x.id))){
     try{ await apiRequest({action:"saveKeluar", record:o}); pend.delete(o.id); }catch(e){ /* tetap simpan lokal, dicoba lagi nanti */ }
     server.push(o); ids.add(o.id);
@@ -1805,6 +1840,7 @@ async function syncKeluar(list){
   const onServer = new Set(list.map(l=>String(l.id)));
   [...pend].forEach(id=>{ if(onServer.has(id)) pend.delete(id); });
   putPend(pend);
+  snapKeluar();                                   // cadangan dulu sebelum data lokal diganti
   outRows = server; persistOut();
 }
 // Total pengeluaran 1 item pada 1 bulan (YYYY-MM); nama dibandingkan tanpa peduli besar-kecil huruf
@@ -1871,7 +1907,7 @@ function analyzeItems(){
     return g;
   };
   records.forEach(r=>{
-    if(r.status === "Batal" || r.jenis === "Perbaikan") return;   // perbaikan tidak masuk analisa kebutuhan
+    if(r.status === "Batal" || r.jenis === "Perbaikan" || r.kategori === "Umum") return;   // perbaikan & barang Umum (permanen) tidak masuk analisa kebutuhan, SO, dan pengeluaran
     const d = parseYMD(r.tglPengajuan), nama = String(r.namaBarang||"").trim();
     if(!d || !nama) return;
     const kind = terimaInfo(r).kind;
@@ -2311,8 +2347,8 @@ function soBalance(e, divisi, nama, bulan){
 function soBalanceText(b, k, alasan){
   if(!b) return '<span class="muted-dash">–</span>';
   return b.ok
-    ? '<span class="rm-badge aman" title="Pemakaian (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">OK</span>'
-    : `<div><span class="rm-badge terlambat" title="Pemakaian (${fmtNum(b.sisa)}) ≠ Pengeluaran (${fmtNum(b.keluar)})">STOK NOT BALANCE</span></div>
+    ? '<span class="rm-badge aman" title="Sisa Item (Awal + Masuk − Hasil SO) sama dengan Pengeluaran yang tercatat">BALANCE / OK / MANTAP</span>'
+    : `<div><span class="rm-badge terlambat" title="Sisa Item (${fmtNum(b.sisa)}) ≠ Pengeluaran (${fmtNum(b.keluar)})">STOK NOT BALANCE</span></div>
        <input type="text" class="so-ket" data-so="${escapeHtml(k)}" data-f="alasan" value="${escapeHtml(alasan||"")}" style="margin-top:6px;width:190px;" placeholder="Isi alasan stok not balance...">`;
 }
 function soPakaiText(e){
@@ -2780,7 +2816,7 @@ function bindRiw(){
 function bindOutDel(root){
   (root || document).querySelectorAll("[data-out-del]").forEach(b=> b.onclick = ()=>{
     const i = outRows.findIndex(o=>o.id === b.dataset.outDel);
-    if(i >= 0){ const delId = outRows[i].id; outRows.splice(i,1); persistOut(); keluarRemove(delId); render(); }
+    if(i >= 0){ snapKeluar(); const delId = outRows[i].id; outRows.splice(i,1); persistOut(); keluarRemove(delId); render(); }
   });
 }
 
@@ -2937,6 +2973,18 @@ function renderPengeluaran(){
     </form>
     <h2 class="sub-title">Riwayat Pengeluaran</h2>
     ${recentHtml}
+    <details style="margin-top:18px"><summary style="cursor:pointer;font-weight:600">Cadangan &amp; Pemulihan Pengeluaran</summary>
+      <div class="section" style="margin-top:10px">
+        <div class="sub-text" style="margin-bottom:8px">Impor hanya menambahkan baris yang belum ada (berdasarkan ID). Data yang sudah ada tidak diubah.</div>
+        <textarea id="outImportTxt" rows="5" style="width:100%" placeholder='Tempel JSON pengeluaran di sini, contoh: [{"id":"...","tanggal":"2026-10-19","namaBarang":"...","satuan":"Pcs","qty":5,"keterangan":""}]'></textarea>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-accent" id="outImportBtn">Impor</button>
+          <button type="button" class="btn-outline" id="outBackupDl">Unduh cadangan (JSON)</button>
+          <button type="button" class="btn-outline" id="outRestoreSnap">Pulihkan dari cadangan otomatis</button>
+        </div>
+        <div id="outImportMsg" class="sub-text" style="margin-top:8px"></div>
+      </div>
+    </details>
   `;
 }
 
@@ -2944,7 +2992,32 @@ function renderPengeluaran(){
 let keluarForm = { tanggal: todayISO(), nama: "", satuan: "Pcs", qty: "", ket: "" };
 let keluarDivisiNama = "";   // divisi otomatis dari nama barang yang dipilih
 
+let outImportNote = "";    // pesan hasil impor/pemulihan; ditampilkan lagi setelah halaman dirender ulang
 function bindPengeluaran(){
+  const omsg = document.getElementById("outImportMsg");
+  const say = t=>{ if(omsg) omsg.textContent = t; };
+  if(outImportNote){ const dt = document.querySelector("details:has(#outImportTxt)"); if(dt) dt.open = true; say(outImportNote); outImportNote = ""; }
+  const ib = document.getElementById("outImportBtn");
+  if(ib) ib.onclick = ()=>{
+    let arr; try{ arr = JSON.parse(document.getElementById("outImportTxt").value); }catch(e){ say("Format JSON tidak valid."); return; }
+    if(!Array.isArray(arr)){ say("Data harus berupa daftar (diawali [ dan diakhiri ])."); return; }
+    const n = importKeluar(arr);
+    outImportNote = n + " baris dipulihkan" + (n < arr.length ? " (" + (arr.length - n) + " dilewati: sudah ada atau tidak lengkap)" : "") + ".";
+    render();
+  };
+  const restoreBtn = document.getElementById("outRestoreSnap");
+  if(restoreBtn) restoreBtn.onclick = ()=>{
+    const snaps = getSnaps(); if(!snaps.length){ say("Belum ada cadangan otomatis di perangkat ini."); return; }
+    let n = 0; snaps.forEach(sn=> n += importKeluar(sn.rows));
+    outImportNote = n + " baris dipulihkan dari " + snaps.length + " cadangan otomatis.";
+    render();
+  };
+  const dl = document.getElementById("outBackupDl");
+  if(dl) dl.onclick = ()=>{
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(outRows, null, 1)], {type:"application/json"}));
+    a.download = "cadangan-pengeluaran-" + todayISO() + ".json"; document.body.appendChild(a); a.click(); a.remove();
+  };
   const f = document.getElementById("keluarForm");
   if(!f) return;
   const el = n => f.elements[n];
